@@ -18,11 +18,12 @@ export const PAY_TO = "0x2433dAA9832b62AA506C3691EE40141b549a2f96";
 export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const BASE_NETWORK = "eip155:8453";
 export const DEFAULT_FACILITATOR = "https://facilitator.payai.network";
-export const VERSION = "0.1.0";
+export const VERSION = "0.1.1";
 const SERVER_DESCRIPTION = "Version-pinned npm/PyPI SDK docs, TypeScript .d.ts & release-diff extractor (Remote MCP + x402).";
 
 const FETCH_TIMEOUT_MS = 8_000;
-const MAX_TEXT_BYTES = 262_144; // 256 KB safety cap
+const MAX_TEXT_BYTES = 262_144; // 256 KB safety cap for plain-text .d.ts bodies
+const MAX_JSON_BYTES = 12_582_912; // 12 MB cap for large npm/PyPI JSON registries (e.g. zod, pydantic)
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -245,7 +246,8 @@ function normalizeRepoUrl(repoField) {
   return raw.replace(/^git\+/, "").replace(/\.git$/, "").replace(/^git:\/\//, "https://");
 }
 
-async function fetchWithTimeout(url, init = {}, fetchFn = fetch) {
+async function fetchWithTimeout(url, init = {}, fetchFn = fetch, options = {}) {
+  const { parseJson = true, maxBytes = parseJson ? MAX_JSON_BYTES : MAX_TEXT_BYTES } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -257,13 +259,16 @@ async function fetchWithTimeout(url, init = {}, fetchFn = fetch) {
         ...(init.headers || {}),
       },
     });
-    const text = (await resp.text()).slice(0, MAX_TEXT_BYTES);
+    const rawText = await resp.text();
     let json = null;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = null;
+    if (parseJson && rawText.length <= maxBytes) {
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = null;
+      }
     }
+    const text = rawText.slice(0, MAX_TEXT_BYTES);
     return { ok: resp.ok, status: resp.status, json, text };
   } finally {
     clearTimeout(timer);
@@ -481,7 +486,7 @@ export async function runNpmTypes(rawName, rawVersion, fetchFn = fetch) {
   const pkgName = nameCheck.name;
   const regResp = await fetchWithTimeout(
     `https://registry.npmjs.org/${encodeURIComponent(pkgName)}`,
-    { headers: { Accept: "application/json" } },
+    { headers: { Accept: "application/vnd.npm.install-v1+json, application/json;q=0.9" } },
     fetchFn
   );
   if (regResp.status === 404) throw new Error(`PACKAGE_NOT_FOUND:npm:${pkgName}`);
@@ -508,7 +513,7 @@ export async function runNpmTypes(rawName, rawVersion, fetchFn = fetch) {
   const cleanTypesPath = String(rawTypesPath).replace(/^\.\//, "");
 
   const dtsUrl = `https://unpkg.com/${pkgName}@${encodeURIComponent(resolvedVersion)}/${cleanTypesPath}`;
-  const dtsResp = await fetchWithTimeout(dtsUrl, { headers: { Accept: "text/plain" } }, fetchFn);
+  const dtsResp = await fetchWithTimeout(dtsUrl, { headers: { Accept: "text/plain" } }, fetchFn, { parseJson: false });
 
   if (!dtsResp.ok) {
     return {
