@@ -250,7 +250,32 @@ async function runTests() {
   assert.ok(srvJson.description.length <= 100);
   assert.equal(srvJson.version, VERSION);
 
-  console.log("ALL 6 x402-live-docs TESTS PASSED");
+  // 7. Regression: large (>300KB) upstream npm/PyPI JSON responses must NOT be truncated before JSON.parse
+  const hugePadding = "x".repeat(320_000);
+  const largeJsonFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("registry.npmjs.org/zod")) {
+      return new Response(
+        JSON.stringify({
+          "dist-tags": { latest: "3.24.2" },
+          time: { "3.24.2": "2026-12-01T00:00:00Z" },
+          readme: hugePadding,
+          versions: { "3.24.2": { types: "index.d.ts" } },
+        }),
+        { status: 200 }
+      );
+    }
+    throw new Error(`Unexpected url: ${u}`);
+  };
+  const rLargeNpm = await handleRequest(
+    new Request("https://docs.example/v1/docs/latest-version?ecosystem=npm&name=zod"),
+    {},
+    largeJsonFetch
+  );
+  assert.equal(rLargeNpm.status, 200);
+  assert.equal((await rLargeNpm.json()).latest_version, "3.24.2");
+
+  console.log("ALL 7 x402-live-docs TESTS PASSED");
 }
 
 runTests().catch((err) => {
