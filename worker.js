@@ -106,20 +106,6 @@ export const BAZAAR_META = {
 
 const MCP_TOOLS = [
   {
-    name: "check_package_version",
-    description:
-      "FREE: Resolve the latest version, dist-tags, release timestamp, repository URL, and TypeScript declaration entry for an npm or PyPI package.",
-    annotations: { readOnlyHint: true, openWorldHint: true },
-    inputSchema: {
-      type: "object",
-      properties: {
-        ecosystem: { type: "string", enum: ["npm", "pypi"], description: "Package ecosystem: npm or pypi" },
-        name: { type: "string", description: "Package name" },
-      },
-      required: ["ecosystem", "name"],
-    },
-  },
-  {
     name: "get_github_release_diff",
     description: `PAID ($${BAZAAR_META.releaseNotes.priceUsd} Base USDC via x402 v2): ${BAZAAR_META.releaseNotes.description}`,
     annotations: { readOnlyHint: true, openWorldHint: true },
@@ -157,6 +143,20 @@ const MCP_TOOLS = [
         to: { type: "string", description: "Optional target version" },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "check_package_version",
+    description:
+      "FREE: Resolve the latest version, dist-tags, release timestamp, repository URL, and TypeScript declaration entry for an npm or PyPI package.",
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    inputSchema: {
+      type: "object",
+      properties: {
+        ecosystem: { type: "string", enum: ["npm", "pypi"], description: "Package ecosystem: npm or pypi" },
+        name: { type: "string", description: "Package name" },
+      },
+      required: ["ecosystem", "name"],
     },
   },
 ];
@@ -899,11 +899,6 @@ async function handleMcpPost(request, facilitatorUrl, fetchFn) {
       return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } }, 404);
     }
 
-    const argCheck = validatePaidRouteArgs(toolCfg.key, args);
-    if (!argCheck.ok) {
-      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: argCheck.reason } }, 400);
-    }
-
     const paymentInput =
       (params._meta && params._meta["x402/payment"]) ||
       request.headers.get("PAYMENT-SIGNATURE") ||
@@ -914,6 +909,11 @@ async function handleMcpPost(request, facilitatorUrl, fetchFn) {
     const resourceUrl = `${new URL(request.url).origin}/mcp#${toolName}`;
     if (!paymentInput) {
       return mcpPaymentRequiredResponse(id, resourceUrl, toolCfg.meta, params);
+    }
+
+    const argCheck = validatePaidRouteArgs(toolCfg.key, args);
+    if (!argCheck.ok) {
+      return jsonResponse({ jsonrpc: "2.0", id, error: { code: -32602, message: argCheck.reason } }, 400);
     }
 
     const settlement = await verifyAndSettle(paymentInput, resourceUrl, toolCfg.meta, facilitatorUrl, fetchFn);
